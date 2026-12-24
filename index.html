@@ -24,7 +24,15 @@ body.ui-idle canvas{cursor:none}
 #bar{position:fixed;left:0;right:0;bottom:0;padding:10px 12px 14px;display:flex;flex-direction:column;gap:8px;align-items:center}
 .row{display:flex;gap:8px;max-width:100%;align-items:center}
 #settings{flex-wrap:wrap;justify-content:center}
-#poses{overflow-x:auto;scrollbar-width:none}
+#actions{position:relative;width:max-content;max-width:100%}
+#poses{overflow-x:auto;scrollbar-width:none;scroll-padding-inline:36px;
+  mask-image:linear-gradient(to right,transparent,#000 var(--left,0px),#000 calc(100% - var(--right,0px)),transparent)}
+#actions.can-left{--left:40px}
+#actions.can-right{--right:40px}
+#actions>button{position:absolute;top:0;width:36px;padding:0;color:var(--gold);font:28px/1 system-ui;background:#341e2a}
+#actions>button:hover{background:#583440}
+#prevAction{left:0}
+#nextAction{right:0}
 button{flex:none;min-height:44px;padding:0 16px;border:0;border-radius:22px;background:rgba(52,30,42,.82);color:var(--ink);font:inherit;cursor:pointer}
 button:hover{background:rgba(88,52,64,.92)}
 button[aria-pressed=true]{background:var(--gold);color:#3b1d2c}
@@ -48,7 +56,11 @@ input{width:86px;accent-color:var(--gold)}
 <div id="bar">
  <div class="row" id="hues" role="group" aria-label="Character color" hidden></div>
  <div class="row" id="settings"><button id="drift" aria-pressed="true">Drift</button><button id="snd" aria-pressed="false">Sound</button><button id="col" aria-expanded="false" aria-controls="hues">Color</button><button id="dim" aria-pressed="false" title="Darken the scene and reduce fire glow">Dim</button><label for="fire">Scale<input id="fire" type="range" min="0.2" max="1.5" step="0.01" value="1"></label></div>
- <div class="row" id="poses"></div>
+ <div id="actions">
+  <div class="row" id="poses"></div>
+  <button id="prevAction" aria-label="Scroll actions left" aria-controls="poses" hidden>‹</button>
+  <button id="nextAction" aria-label="Scroll actions right" aria-controls="poses" hidden>›</button>
+ </div>
 </div>
 <script>
 // Only user input resets this timer. Camera drift and scheduled fire changes do not.
@@ -465,6 +477,24 @@ let level=1,SC=1,now=0,wave=0,camYaw=.42;
 function play(i){act=POSES[i];act.done=0;at0=now;last=i;flakeT=-1;[...$('poses').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
 let flakeT=-1;
 POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.setAttribute('aria-pressed','false');b.onclick=()=>play(i);$('poses').append(b)});
+const actions=$('actions'),poses=$('poses'),prevAction=$('prevAction'),nextAction=$('nextAction');
+function syncActionArrows(){
+  const end=poses.scrollWidth-poses.clientWidth;
+  prevAction.hidden=end<=0||poses.scrollLeft<=.5;
+  nextAction.hidden=end<=0||poses.scrollLeft>=end-.5;
+  actions.classList.toggle('can-left',!prevAction.hidden);
+  actions.classList.toggle('can-right',!nextAction.hidden);
+}
+function scrollActions(direction){
+  poses.scrollBy({left:direction*poses.clientWidth*.65,
+    behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
+}
+prevAction.onclick=()=>scrollActions(-1);
+nextAction.onclick=()=>scrollActions(1);
+poses.addEventListener('scroll',syncActionArrows,{passive:true});
+const actionObserver=new ResizeObserver(syncActionArrows);
+actionObserver.observe(poses);
+for(const button of poses.children)actionObserver.observe(button);
 function animate(dt){SC+=(bodyScale(level)-SC)*(1-exp(-dt*7));S.scale.setScalar(SC);
   let o={};
   if(act){const t=now-at0;let k=act.k[0];for(const q of act.k)if(t>=q[0])k=q;o=k[1];

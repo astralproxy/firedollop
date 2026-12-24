@@ -8,6 +8,10 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;background:#2a1d2c;color:var(--ink);font:500 15px/1.4 "Zen Maru Gothic",ui-rounded,system-ui,sans-serif}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+/* Keep the scene and controls in landscape when native rotation is unavailable. */
+@media (orientation:portrait){
+  body.landscape{position:fixed;top:0;left:100%;width:100vh;width:100dvh;height:100vw;transform-origin:top left;transform:rotate(90deg)}
+}
 canvas:active{cursor:grabbing}
 #fullscreen,#bar{transition:opacity .18s ease-out}
 body.ui-idle #fullscreen,body.ui-idle #bar{opacity:0;pointer-events:none;transition:opacity .85s ease-in-out}
@@ -71,16 +75,40 @@ input{width:86px;accent-color:var(--gold)}
 const fullButton=document.getElementById('fullscreen'),root=document.documentElement;
 const enter=root.requestFullscreen||root.webkitRequestFullscreen;
 const leave=document.exitFullscreen||document.webkitExitFullscreen;
-const active=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+const phone=navigator.userAgentData?.mobile??/iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent);
+const nativeFullscreen=enter&&leave&&(document.fullscreenEnabled??document.webkitFullscreenEnabled)!==false;
+let viewportOnly=false,landscape=false,lockRequested=false;
 function syncFullscreen(){
-  fullButton.dataset.active=String(active());
-  fullButton.disabled=!enter||!leave||((document.fullscreenEnabled??document.webkitFullscreenEnabled)===false&&!active());
-  fullButton.title=fullButton.disabled?'Fullscreen unavailable':active()?'Exit fullscreen':'Enter fullscreen';
+  const active=viewportOnly||!!(document.fullscreenElement||document.webkitFullscreenElement);
+  if(phone&&landscape!==active){
+    landscape=active;
+    document.body.classList.toggle('landscape',active);
+    if((active&&!viewportOnly)||lockRequested){
+      lockRequested=active;
+      try{
+        if(active)screen.orientation?.lock?.('landscape')?.catch(()=>{});
+        else screen.orientation?.unlock?.();
+      }catch{} // The portrait CSS also covers browsers that reject the API.
+    }
+  }
+  fullButton.dataset.active=String(active);
+  fullButton.disabled=!nativeFullscreen&&!phone&&!active;
+  fullButton.title=fullButton.disabled?'Fullscreen unavailable':active?'Exit fullscreen':'Enter fullscreen';
   fullButton.setAttribute('aria-label',fullButton.title);
 }
 fullButton.onclick=async()=>{
-  try{if(active())await leave.call(document);else await enter.call(root);syncFullscreen()}
-  catch{syncFullscreen();fullButton.title='Fullscreen blocked by browser'}
+  const exiting=fullButton.dataset.active==='true';
+  try{
+    if(viewportOnly)viewportOnly=false;
+    else if(exiting)await leave.call(document);
+    else if(nativeFullscreen)await enter.call(root);
+    else viewportOnly=true;
+    syncFullscreen();
+  }catch{
+    if(phone&&!exiting)viewportOnly=true;
+    syncFullscreen();
+    if(!viewportOnly)fullButton.title='Fullscreen blocked by browser';
+  }
 };
 document.addEventListener('fullscreenchange',syncFullscreen);
 document.addEventListener('webkitfullscreenchange',syncFullscreen);
@@ -586,7 +614,9 @@ const initialElevation=.3+4*PI/180;
 const K={a:.06,e:initialElevation,d:6.3,ta:.06,te:initialElevation,td:6.3};let drift=!matchMedia('(prefers-reduced-motion:reduce)').matches,idle=9;$('drift').setAttribute('aria-pressed',drift);
 const pp=new Map();let pd=0;
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pp.set(e.pointerId,[e.clientX,e.clientY]);pd=0});
-cv.addEventListener('pointermove',e=>{const o=pp.get(e.pointerId);if(!o)return;idle=0;const dx=e.clientX-o[0],dy=e.clientY-o[1];pp.set(e.pointerId,[e.clientX,e.clientY]);
+cv.addEventListener('pointermove',e=>{const o=pp.get(e.pointerId);if(!o)return;idle=0;let dx=e.clientX-o[0],dy=e.clientY-o[1];
+  if(document.body.classList.contains('landscape')&&matchMedia('(orientation:portrait)').matches)[dx,dy]=[dy,-dx];
+  pp.set(e.pointerId,[e.clientX,e.clientY]);
   if(pp.size===1){K.ta-=dx*.0065;K.te=min(.8,max(-.12,K.te+dy*.005))}else{const q=[...pp.values()],d=hypot(q[0][0]-q[1][0],q[0][1]-q[1][1]);if(pd)zoom(pd/d);pd=d}});
 for(const t of['pointerup','pointercancel'])cv.addEventListener(t,e=>{pp.delete(e.pointerId);pd=0});
 const zoom=k=>K.td=min(6.4,max(2.6,K.td*k));
@@ -610,8 +640,8 @@ let ac,mg;$('snd').onclick=()=>{try{if(!ac){ac=new(window.AudioContext||window.w
   on=!on;ac.resume();mg.gain.setTargetAtTime(on?.55:0,ac.currentTime,.2);$('snd').setAttribute('aria-pressed',on)}catch(e){$('snd').disabled=true}};let on=false;
 
 /* ---------- loop ---------- */
-let q=1;function size(){const w=innerWidth,h=innerHeight,r=min(devicePixelRatio||1,1.75,Math.sqrt((matchMedia('(pointer:coarse)').matches?7e5:13e5)/(w*h)))*q;R.setPixelRatio(r);R.setSize(w,h,false);const W=max(2,w*r|0),H=max(2,h*r|0),fw=max(2,W*.5|0),fh=max(2,H*.5|0);A.setSize(W,H);F.setSize(fw,fh);G1.setSize(W>>3||1,H>>3||1);G2.setSize(W>>3||1,H>>3||1);cam.aspect=w/h;cam.updateProjectionMatrix();comp.uniforms.uR.value.set(1/W,1/H);comp.uniforms.uFR.value.set(1/fw,1/fh);comp.uniforms.uAs.value=w/h;em.material.uniforms.uS.value=sn.material.uniforms.uS.value=H*1.45}
-addEventListener('resize',size);size();
+let q=1;function size(){const w=cv.clientWidth,h=cv.clientHeight,r=min(devicePixelRatio||1,1.75,Math.sqrt((matchMedia('(pointer:coarse)').matches?7e5:13e5)/(w*h)))*q;R.setPixelRatio(r);R.setSize(w,h,false);const W=max(2,w*r|0),H=max(2,h*r|0),fw=max(2,W*.5|0),fh=max(2,H*.5|0);A.setSize(W,H);F.setSize(fw,fh);G1.setSize(W>>3||1,H>>3||1);G2.setSize(W>>3||1,H>>3||1);cam.aspect=w/h;cam.updateProjectionMatrix();comp.uniforms.uR.value.set(1/W,1/H);comp.uniforms.uFR.value.set(1/fw,1/fh);comp.uniforms.uAs.value=w/h;em.material.uniforms.uS.value=sn.material.uniforms.uS.value=H*1.45}
+new ResizeObserver(size).observe(cv);size();
 const fireSlider=$('fire');
 let normalLevel=Number(fireSlider.value),autoLevel=null;
 const bodyScale=value=>value<1?value:1+(value-1)*.6;

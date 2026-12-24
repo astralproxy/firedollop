@@ -11,9 +11,13 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 canvas:active{cursor:grabbing}
 h1{position:fixed;left:18px;top:14px;margin:0;font-size:22px;font-weight:700;line-height:1.15;text-shadow:0 1px 10px #2c1a26;pointer-events:none}
 h1 span{display:block;font-size:14px;font-weight:500;margin-top:3px}
+#fullscreen{position:fixed;top:max(14px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));width:44px;padding:0;display:grid;place-items:center;z-index:2}
+#fullscreen:disabled{opacity:.55;cursor:default}
+#fullscreen .exit,#fullscreen[data-active="true"] .enter{display:none}
+#fullscreen[data-active="true"] .exit{display:block}
 #bar{position:fixed;left:0;right:0;bottom:0;padding:10px 12px 14px;display:flex;flex-direction:column;gap:8px;align-items:center}
 .row{display:flex;gap:8px;max-width:100%;align-items:center}
-.row:last-child{flex-wrap:wrap;justify-content:center}
+#settings{flex-wrap:wrap;justify-content:center}
 #poses{overflow-x:auto;scrollbar-width:none}
 button{flex:none;min-height:44px;padding:0 16px;border:0;border-radius:22px;background:rgba(52,30,42,.82);color:var(--ink);font:inherit;cursor:pointer}
 button:hover{background:rgba(88,52,64,.92)}
@@ -21,7 +25,7 @@ button[aria-pressed=true]{background:var(--gold);color:#3b1d2c}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 label{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;background:rgba(52,30,42,.82)}
 #hues{flex-wrap:wrap;justify-content:center}#hues[hidden]{display:none}#hues button{width:44px;padding:0;border:3px solid transparent;background-clip:padding-box!important}#hues button[aria-pressed=true]{border-color:var(--ink)}
-@media(max-width:480px){.row{gap:6px}.row:last-child button{padding:0 12px}label{padding:0 10px!important}input{width:62px!important}}
+@media(max-width:480px){.row{gap:6px}#settings button{padding:0 12px}label{padding:0 10px!important}input{width:62px!important}}
 input{width:86px;accent-color:var(--gold)}
 #msg{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;padding:24px;text-align:center}
 </style>
@@ -30,11 +34,36 @@ input{width:86px;accent-color:var(--gold)}
 <canvas id="c" aria-label="Dollop, a small flame on a burning log on the semicircular hearth of a brick oven"></canvas>
 <h1>Dollop's yule log<span>Drag to look around</span></h1>
 <div id="msg">Lighting the fire…</div>
+<button type="button" id="fullscreen" aria-label="Enter fullscreen" title="Enter fullscreen">
+ <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path class="enter" d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>
+  <path class="exit" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>
+ </svg>
+</button>
 <div id="bar">
  <div class="row" id="hues" role="group" aria-label="Character color" hidden></div>
+ <div class="row" id="settings"><button id="drift" aria-pressed="true">Drift</button><button id="snd" aria-pressed="false">Sound</button><button id="col" aria-expanded="false" aria-controls="hues">Color</button><button id="dim" aria-pressed="false" title="Darken the scene and reduce fire glow">Dim</button><label for="fire">Fire<input id="fire" type="range" min="0.2" max="1.5" step="0.01" value="1"></label></div>
  <div class="row" id="poses"></div>
- <div class="row"><button id="drift" aria-pressed="true">Drift</button><button id="snd" aria-pressed="false">Sound</button><button id="col" aria-expanded="false" aria-controls="hues">Color</button><button id="dim" aria-pressed="false" title="Darken the scene and reduce fire glow">Dim</button><label for="fire">Fire<input id="fire" type="range" min="0.2" max="1.5" step="0.01" value="1"></label></div>
 </div>
+<script>
+const fullButton=document.getElementById('fullscreen'),root=document.documentElement;
+const enter=root.requestFullscreen||root.webkitRequestFullscreen;
+const leave=document.exitFullscreen||document.webkitExitFullscreen;
+const active=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+function syncFullscreen(){
+  fullButton.dataset.active=String(active());
+  fullButton.disabled=!enter||!leave||((document.fullscreenEnabled??document.webkitFullscreenEnabled)===false&&!active());
+  fullButton.title=fullButton.disabled?'Fullscreen unavailable':active()?'Exit fullscreen':'Enter fullscreen';
+  fullButton.setAttribute('aria-label',fullButton.title);
+}
+fullButton.onclick=async()=>{
+  try{if(active())await leave.call(document);else await enter.call(root);syncFullscreen()}
+  catch{syncFullscreen();fullButton.title='Fullscreen blocked by browser'}
+};
+document.addEventListener('fullscreenchange',syncFullscreen);
+document.addEventListener('webkitfullscreenchange',syncFullscreen);
+syncFullscreen();
+</script>
 <script type="module">
 import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 const $=i=>document.getElementById(i), {sin,cos,PI,abs,min,max,hypot,exp,floor}=Math;
@@ -149,6 +178,14 @@ c=mix(c,vC.rgb*1.08,em*step(.001,vC.a));
 c=mix(c,A,em);
 #endif
 
+#ifdef IRON
+vec3 viewDir=normalize(cameraPosition-vW);
+float edge=pow(1.-clamp(dot(N,viewDir),0.,1.),2.4);
+float gleam=pow(max(dot(N,normalize(viewDir+L)),0.),34.);
+float shine=pow(max(dot(N,normalize(viewDir+normalize(M))),0.),18.);
+c=A*(.44+.5*wrap+.15*N.y)+vec3(.13,.15,.21)*edge
+ +vec3(1.,.59,.28)*(.16*gleam*uPow+.26*shine+.38*edge*max(0.,N.x));
+#endif
 gl_FragColor=vec4(c,1.);
 #endif
 }`;
@@ -234,9 +271,45 @@ add(room,new T.CircleGeometry(1.1,8),['#4a529c',1],paint2,[0,FL+10.4,0],[PI/2,0,
   const cl=(l,q,p,ro)=>add(F,new T.CylinderGeometry(q,q*1.05,l,22,10),'#fff',charred,p,ro);
   cl(2,.36,[.25,.42,.3],[0,.35,PI/2]);cl(1.8,.31,[.3,.95,-.12],[0,-.12,PI/2-.12]);cl(1.35,.26,[-1.35,.3,.15],[0,-.5,PI/2]);
   for(let i=0;i<80;i++){const a=rnd()*PI*2,q=Math.sqrt(rnd());add(F,lump(rr(.05,.13),.25,7),[['#ff5a2a','#ffa03c','#e8402c','#b9aeb2','#4a3640'][i%5],i%5<3?.95:0],paint,[-.2+cos(a)*q*1.75,.12+(1-q)*.1,.15+sin(a)*q*1.05])}
-  // pizza
-  const Z=grpA(V0,-1.25,.03,-1.05);add(Z,new T.CylinderGeometry(.86,.88,.05,40),'#f3dcb4',paint,[0,.03,0]);const cr=add(Z,new T.TorusGeometry(.8,.085,10,44),(x,y)=>[C(sin(x*17+y*11)>.72?'#a8683c':'#f0cf9a'),0],paint,[0,.07,0],[PI/2,0,0]);
-  add(Z,new T.CylinderGeometry(.76,.76,.03,40),'#d9482f',paint,[0,.075,0]);for(let i=0;i<8;i++){const a=i*2.4,q=.12+.5*Math.sqrt(i/8);add(Z,lump(.15,.2,12),'#fff3dc',paint,[cos(a)*q,.09,sin(a)*q],null,[1.15,.3,1])}for(let i=0;i<6;i++){const a=i*2.4+1.2,q=.2+.4*Math.sqrt(i/6);add(Z,new T.SphereGeometry(.12,10,8),'#4f9a55',paint,[cos(a)*q,.14,sin(a)*q],[0,a*2,0],[1.1,.18,.5])}
+  // Black iron water kettle on the left side of the oven.
+  const pot=grpA(V0,-1.27,.018,-.84),iron=mat({def:{IRON:1},side:T.DoubleSide});
+  pot.rotation.y=.48;
+  const black='#212029',brass='#b78042';
+  const turn=(points,color=black)=>add(pot,new T.LatheGeometry(points.map(([r,y])=>new T.Vector2(r,y)),56),color,iron);
+  const band=(r,y,t,color)=>add(pot,new T.TorusGeometry(r,t,10,56),color,iron,[0,y,0],[PI/2,0,0]);
+  add(pot,new T.CircleGeometry(.86,48),'#21191f',paint,[0,-.004,0],[-PI/2,0,0], [1, .88,1]);
+  turn([[0,0],[.52,0],[.57,.04],[.58,.11],[.68,.2],[.75,.38],[.77,.56],[.74,.75],[.67,.92],[.54,1.05],[.415,1.1],[.415,1.17],[0,1.17]]);
+  band(.57,.075,.025,'#39343a');band(.762,.52,.016,'#38353c');
+  band(.432,1.16,.028,brass);
+  turn([[0,1.17],[.46,1.17],[.46,1.21],[.415,1.23],[.33,1.29],[.18,1.33],[0,1.34]]);
+  turn([[.09,1.33],[.065,1.4],[.13,1.44],[.125,1.5],[.08,1.53],[0,1.53]],'#322827');
+  band(.093,1.346,.018,brass);
+  for(const side of [-1,1]){
+    add(pot,new T.BoxGeometry(.12,.24,.16),black,iron,[side*.68,.94,0],[0,0,-side*.32]);
+    add(pot,new T.SphereGeometry(.064,16,10),brass,iron,[side*.705,1,.085]);
+  }
+  const bail=new T.CatmullRomCurve3([[-.705,1],[-.79,1.44],[-.62,1.91],[-.35,2.05],[0,2.08],[.35,2.05],[.62,1.91],[.79,1.44],[.705,1]].map(([x,y])=>V(x,y,0)));
+  add(pot,new T.TubeGeometry(bail,56,.047,12),black,iron);
+  add(pot,new T.CylinderGeometry(.092,.092,.72,20),'#49302a',iron,[0,2.063,0],[0,0,PI/2]);
+  for(const x of [-.35,.35])add(pot,new T.CylinderGeometry(.098,.098,.055,20),brass,iron,[x,2.063,0],[0,0,PI/2]);
+  // Sweep a tapered spout and roll its lip back into a recessed opening.
+  const path=new T.CatmullRomCurve3([V(-.53,.47,0),V(-.89,.68,0),V(-1.08,1.04,0),V(-1.23,1.32,0),V(-1.44,1.43,0)]);
+  const verts=[],indices=[],steps=28;
+  for(let j=0;j<=steps;j++){
+    const t=j/steps,p=path.getPoint(t),d=path.getTangent(t),r=.113+.17*(1-t)**2+.035*t**10;
+    for(let i=0;i<24;i++){
+      const a=i*PI/12,k=j*24+i,b=j*24+(i+1)%24;
+      verts.push(p.x+d.y*r*cos(a),p.y-d.x*r*cos(a),r*sin(a));
+      if(j)indices.push(k-24,k,b,b,b-24,k-24);
+    }
+  }
+  const spout=new T.BufferGeometry();spout.setAttribute('position',new T.Float32BufferAttribute(verts,3));spout.setIndex(indices);spout.computeVertexNormals();
+  add(pot,spout,black,iron);
+  const end=path.getPoint(1),dir=path.getTangent(1);
+  const lipRing=add(pot,new T.TorusGeometry(.148,.019,10,32),'#544742',iron,end.toArray());
+  lipRing.quaternion.setFromUnitVectors(V(0,0,1),dir);
+  const opening=add(pot,new T.CircleGeometry(.147,32),'#080609',paint2,end.clone().addScaledVector(dir,-.025).toArray());
+  opening.quaternion.copy(lipRing.quaternion);
 }
 // small painted flames for the oven: flat cards, always seen from the mouth
 const ovenM=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{uN:U.uN,uTime:U.uTime},vertexShader:'varying vec2 v;varying float s;void main(){v=uv;s=modelMatrix[3].x*3.+modelMatrix[3].z*1.7;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -345,7 +418,7 @@ let level=1,SC=1,now=0,wave=0,camYaw=.42;
 function play(i){act=POSES[i];act.done=0;at0=now;last=i;flakeT=-1;[...$('poses').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
 let flakeT=-1;
 POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.setAttribute('aria-pressed','false');b.onclick=()=>play(i);$('poses').append(b)});
-function animate(dt){SC+=((level<1?level:1+(level-1)*.6)-SC)*(1-exp(-dt*7));S.scale.setScalar(SC);
+function animate(dt){SC+=(bodyScale(level)-SC)*(1-exp(-dt*7));S.scale.setScalar(SC);
   let o={};
   if(act){const t=now-at0;let k=act.k[0];for(const q of act.k)if(t>=q[0])k=q;o=k[1];
     if(act.ev&&act.done<act.ev.length&&t>act.ev[act.done][0]){const e=act.ev[act.done++][1];if(e==='puff'){burst(46,1.9);for(const c of CH)for(let j=1;j<4;j++)c.v[j].addScaledVector(V(sin(S.rotation.y),.2,cos(S.rotation.y)),4)}else if(e==='huff')burst(26,1.5);else burst(24,1.1)}
@@ -405,34 +478,45 @@ const qc=new T.OrthographicCamera(-1,1,1,-1,0,1),qs=new T.Scene(),qm=new T.Mesh(
 const fsq=(f,u,d={})=>new T.ShaderMaterial({depthTest:false,depthWrite:false,defines:d,uniforms:u,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:f});
 /* The fire is marched as a 3D field, keeping only the strongest value along each ray.
    That stays soft at half size; the cel bands are cut later at full size, so edges stay crisp. */
-const fire=fsq(`precision highp sampler3D;varying vec2 v;uniform sampler3D uN;uniform sampler2D uD,uCol;uniform mat4 uI;uniform vec3 uE;uniform float uT,uF,uTb,uSc;uniform vec2 uNF;uniform vec4 uS[SEG];uniform float uRg[CHN];uniform vec3 uLo,uHi,uLowerCore;
+const fire=fsq(`precision highp sampler3D;varying vec2 v;uniform sampler3D uN;uniform sampler2D uD,uCol;uniform mat4 uI;uniform vec3 uE;uniform float uT,uF,uTb,uSc;uniform vec2 uNF;uniform vec4 uS[SEG];uniform float uRg[CHN],uHair[CHN];uniform vec3 uLo,uHi,uLowerCore,uUpperCore;
 vec2 box(vec3 o,vec3 d,vec3 a,vec3 b){vec3 p=(a-o)/d,q=(b-o)/d,l=min(p,q),h=max(p,q);return vec2(max(max(l.x,l.y),max(l.z,0.)),min(h.x,min(h.y,h.z)));}
 float smx(float a,float b){float h=clamp(.5+.5*(a-b)/.6,0.,1.);return mix(b,a,h)+.3*h*(1.-h);}
-vec2 sprite(vec3 d,float mx){float tc=clamp(dot(uS[0].xyz-uE,d),0.,mx);vec3 P=uE+d*tc;
-float n=texture(uN,P*.62-vec3(0,uT*1.05,0)).r,m=texture(uN,P*1.25-vec3(.3,uT*1.7,0)).g;vec2 w=vec2(n-.5,m-.5);float f=-1.,H=0.;
+vec3 sprite(vec3 d,float mx){float tc=clamp(dot(uS[0].xyz-uE,d),0.,mx);vec3 P=uE+d*tc;
+float n=texture(uN,P*.62-vec3(0,uT*1.05,0)).r,m=texture(uN,P*1.25-vec3(.3,uT*1.7,0)).g;vec2 w=vec2(n-.5,m-.5);float f=-1.,H=0.,bodyField=-1.;
 for(int i=0;i<CHN;i++){float rg=uRg[i];for(int j=0;j<3;j++){vec4 a=uS[i*4+j],b=uS[i*4+j+1];float k=float(j)/3.;vec3 o=uE;o.xz+=w*(.07+.24*k*rg)*uTb*uSc;
 vec3 e=b.xyz-a.xyz,q=a.xyz-o;float ed=dot(e,d),h=clamp((ed*dot(d,q)-dot(e,q))/max(dot(e,e)-ed*ed,1e-4),0.,1.);vec3 c=q+e*h;c-=d*clamp(dot(d,c),0.,mx);
 float g=1.-length(c)/(mix(a.w,b.w,h)+.03*uSc);if(j==0){c=q-d*clamp(dot(d,q),0.,mx);float g0=1.-length(c)/(a.w+.03*uSc);if(g0>g){g=g0;h=0.;}}
-k+=h/3.;g-=rg*k*k*(.3+(m-.5)*1.25);if(rg<.07)g=min(g,.5);H=g>f?k*rg:H;f=smx(f,g);}}
-return vec2(f,H);}
+k+=h/3.;g-=rg*k*k*(.3+(m-.5)*1.25);if(rg<.07)g=min(g,.5);H=g>f?k*rg:H;f=smx(f,g);if(uHair[i]<.5)bodyField=smx(bodyField,g);}}
+return vec3(f,H,bodyField);}
 void main(){float z=texture2D(uD,v).r*2.-1.;vec4 a=uI*vec4(v*2.-1.,1.,1.);vec3 d=normalize(a.xyz/a.w-uE);vec4 w=uI*vec4(v*2.-1.,z,1.);float mx=length(w.xyz/w.w-uE);if(texture2D(uCol,v).a<.97)mx=60.;
 vec3 o=vec3(0.);
-vec2 b=box(uE,d,uLo,uHi);if(min(b.y,mx)>b.x){vec2 q=sprite(d,mx);o.xz=vec2(max(q.x+.2,0.),q.y);
+vec2 b=box(uE,d,uLo,uHi);if(min(b.y,mx)>b.x){vec3 q=sprite(d,mx);o.xz=vec2(max(q.x+.2,0.),q.y);
   // A soft, torso-relative extension of the core, stored separately from the flame silhouette.
   vec3 delta=uLowerCore-uE;
   vec3 offset=(delta-d*clamp(dot(delta,d),0.,mx))/uSc;
   float r=length(offset*vec3(4.05,5.8,4.05));
-  o.y=(1.-smoothstep(.50,1.32,r))*smoothstep(.36,.52,q.x);
+  // Hair contributes to the silhouette, but only the body and arms seed the core.
+  float lower=(1.-smoothstep(.50,1.32,r))*smoothstep(.36,.52,q.z);
+  // Broaden the crown with a rounded cap that follows the torso through each pose.
+  vec3 up=normalize(uUpperCore-uLowerCore);
+  vec3 top=uUpperCore-uE;
+  vec3 local=(d*clamp(dot(top,d),0.,mx)-top)/uSc;
+  float y=dot(local,up);
+  float radius=length(vec2(length(local-up*y)/.315,y/.245));
+  float crown=.7+.43*(1.-radius);
+  float blend=smoothstep(-.135,-.035,y)*smoothstep(.29,.49,q.z);
+  float base=q.z+.21*lower;
+  o.y=max(0.,base+blend*max(0.,crown-base));
 }
-gl_FragColor=vec4(o,1.);}`,{uN:{value:noise},uD:{value:A.depthTexture},uCol:{value:A.texture},uI:{value:new T.Matrix4()},uE:{value:V(0,0,0)},uT:{value:0},uF:{value:1},uTb:{value:1},uSc:{value:1},uS:{value:seg},uRg:{value:CH.map(c=>c.e)},uLowerCore:{value:V(0,0,0)},uLo:{value:V(0,0,0)},uHi:{value:V(0,0,0)}},{SEG:NC*4,CHN:NC});
+gl_FragColor=vec4(o,1.);}`,{uN:{value:noise},uD:{value:A.depthTexture},uCol:{value:A.texture},uI:{value:new T.Matrix4()},uE:{value:V(0,0,0)},uT:{value:0},uF:{value:1},uTb:{value:1},uSc:{value:1},uS:{value:seg},uRg:{value:CH.map(c=>c.e)},uHair:{value:CH.map(c=>c.sp||c.tuft?1:0)},uLowerCore:{value:V(0,0,0)},uUpperCore:{value:V(0,0,0)},uLo:{value:V(0,0,0)},uHi:{value:V(0,0,0)}},{SEG:NC*4,CHN:NC});
 const blur=fsq(`varying vec2 v;uniform sampler2D uM;uniform vec2 uD;uniform float uP;void main(){vec4 c=vec4(0.);float w=0.;for(int i=-7;i<=7;i++){float k=exp(-float(i*i)*.045);vec4 t=texture2D(uM,v+uD*float(i));if(uP>.5)t=vec4(smoothstep(.24,.6,t.x),smoothstep(.04,.5,t.y),0.,1.);c+=t*k;w+=k;}gl_FragColor=c/w;}`,{uM:{value:null},uD:{value:new T.Vector2()},uP:{value:1}});
 const comp=fsq(`varying vec2 v;uniform sampler2D uA,uF,uG,uD;uniform vec2 uR,uFR;uniform vec3 uPal[8];uniform float uT,uAs,uDim;
 vec3 kuw(vec2 u,float r){vec3 best=vec3(0.);float bv=9.;for(int q=0;q<4;q++){vec2 s=vec2(q==0||q==2?-1.:1.,q<2?-1.:1.);vec3 m=vec3(0.),n=vec3(0.);for(int i=0;i<2;i++)for(int j=0;j<2;j++){vec3 c=texture2D(uA,u+s*(vec2(i,j)*1.5+.25)*r*uR).rgb;m+=c;n+=c*c;}m/=4.;n=abs(n/4.-m*m);float e=n.r+n.g+n.b;if(e<bv){bv=e;best=m;}}return best;}
 vec3 fld(vec2 u){vec2 o=uFR*.5;return(texture2D(uF,u+o).rgb+texture2D(uF,u-o).rgb+texture2D(uF,u+vec2(o.x,-o.y)).rgb+texture2D(uF,u+vec2(-o.x,o.y)).rgb)*.25;}
 float cut(float t,float f){float w=max(fwidth(f),.004);return smoothstep(t-w,t+w,f);}
 void main(){float z=texture2D(uD,v).r,far=smoothstep(.985,.996,z);vec4 rw=texture2D(uA,v);vec3 raw=rw.rgb,c=mix(raw,kuw(v,mix(1.,1.7,far)),mix(.6,1.,far));
-c*=mix(vec3(1.),vec3(.57,.58,.65),uDim);
-vec2 g=texture2D(uG,v).rg;c+=(1.-c)*(uPal[7]*g.x*mix(.42,.105,uDim));
+c*=mix(vec3(.74,.73,.78),vec3(.38,.39,.46),uDim);
+vec2 g=texture2D(uG,v).rg;c+=(1.-c)*(uPal[7]*g.x*mix(.32,.08,uDim));
 vec3 f=fld(v);float h;
 h=f.x-.2;float tip=smoothstep(.35,.95,f.z);
 vec3 backdrop=c;
@@ -440,8 +524,8 @@ c=mix(c,mix(uPal[0],uPal[1],tip),smoothstep(-.17,.12,h)*.50);c=mix(c,mix(uPal[2]
 // Blend the broad body band directly over the scene, outside the opaque core.
 c=mix(c,mix(backdrop,mix(uPal[4],uPal[5],tip),.80),cut(.36,h));
 // Feather the core into the body while retaining the lower extension behind the mouth.
-float coreField=h+.21*f.y;
-float feather=max(.12,fwidth(coreField));
+float coreField=f.y;
+float feather=clamp(fwidth(coreField),.12,.22);
 float coreWeight=smoothstep(.7-feather,.7+feather,coreField);
 c=mix(c,uPal[6],coreWeight);
 c*=1.-.12*uDim*smoothstep(.0,.36,h);
@@ -508,18 +592,40 @@ let ac,mg;$('snd').onclick=()=>{try{if(!ac){ac=new(window.AudioContext||window.w
 /* ---------- loop ---------- */
 let q=1;function size(){const w=innerWidth,h=innerHeight,r=min(devicePixelRatio||1,1.75,Math.sqrt((matchMedia('(pointer:coarse)').matches?7e5:13e5)/(w*h)))*q;R.setPixelRatio(r);R.setSize(w,h,false);const W=max(2,w*r|0),H=max(2,h*r|0),fw=max(2,W*.5|0),fh=max(2,H*.5|0);A.setSize(W,H);F.setSize(fw,fh);G1.setSize(W>>3||1,H>>3||1);G2.setSize(W>>3||1,H>>3||1);cam.aspect=w/h;cam.updateProjectionMatrix();comp.uniforms.uR.value.set(1/W,1/H);comp.uniforms.uFR.value.set(1/fw,1/fh);comp.uniforms.uAs.value=w/h;em.material.uniforms.uS.value=sn.material.uniforms.uS.value=H*1.45}
 addEventListener('resize',size);size();
-level=1;let fireAcc=0;$('fire').oninput=e=>level=+e.target.value;
-function update(dt){updateLighting(dt);now+=dt;camera(dt);animate(dt);chains(dt);fireAcc+=dt*(.85+.25*X.tb);const fp=level*(.75+.25*X.fh);
+const fireSlider=$('fire');
+let normalLevel=Number(fireSlider.value),autoLevel=null;
+const bodyScale=value=>value<1?value:1+(value-1)*.6;
+function scheduledFire(clock){
+  const seconds=(clock.getMinutes()%10)*60+clock.getSeconds();
+  if(seconds<60)return .30;
+  if(seconds>=180&&seconds<210)return Number(fireSlider.max);
+  return null;
+}
+function syncFire(clock){
+  const next=scheduledFire(clock);
+  level=next??normalLevel;
+  if(next===autoLevel)return;
+  if(next===null){
+    // Snap the body and the trailing flame segments back together.
+    SC=bodyScale(normalLevel);
+    for(const c of CH){c.f=0;for(const v of c.v)v.set(0,0,0)}
+  }
+  autoLevel=next;
+  fireSlider.title=next===null?'Fire level':'Automatic '+(next===.30?'30%':'100%')+' fire. Adjust the slider to set the level to restore.';
+}
+fireSlider.oninput=()=>{normalLevel=Number(fireSlider.value)};
+let fireAcc=0;
+function update(dt){syncFire(new Date());updateLighting(dt);now+=dt;camera(dt);animate(dt);chains(dt);fireAcc+=dt*(.85+.25*X.tb);const fp=level*(.75+.25*X.fh);
   U.uTime.value=now;U.uPow.value=(.72+.28*fp)*(1+.05*sin(now*9)+.04*sin(now*13.7)+.03*sin(now*23));U.uFire.value.set(.08*sin(now*3.1),1.55+.05*sin(now*5),.08*cos(now*2.7));parts(dt,fp);
-  const f=fire.uniforms;torso.localToWorld(f.uLowerCore.value.set(0,.295,.105));const lo=f.uLo.value.set(9,9,9),hi=f.uHi.value.set(-9,-9,-9);for(const s of seg){tv.set(s.x,s.y,s.z);lo.min(tv);hi.max(tv)}lo.addScalar(-.46);hi.addScalar(.46);lo.y+=.2;hi.y-=.1;f.uT.value=fireAcc;f.uF.value=fp;f.uTb.value=X.tb;f.uSc.value=SC}
+  const f=fire.uniforms;torso.localToWorld(f.uLowerCore.value.set(0,.295,.105));torso.localToWorld(f.uUpperCore.value.set(0,.505,.105));const lo=f.uLo.value.set(9,9,9),hi=f.uHi.value.set(-9,-9,-9);for(const s of seg){tv.set(s.x,s.y,s.z);lo.min(tv);hi.max(tv)}lo.addScalar(-.46);hi.addScalar(.46);lo.y+=.2;hi.y-=.1;f.uT.value=fireAcc;f.uF.value=fp;f.uTb.value=X.tb;f.uSc.value=SC}
 function draw(){R.setRenderTarget(A);R.render(scene,cam);const f=fire.uniforms;f.uE.value.copy(cam.position);f.uI.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse).invert();pass(fire,F);
   const b=blur.uniforms;for(const [m,t,x,y,p] of[[F,G2,1,0,1],[G2,G1,0,1,0]]){b.uM.value=m.texture;b.uP.value=p;b.uD.value.set(x*2/G1.width,y*2/G1.height);pass(blur,t)}
   pass(comp,null)}
 let pt=0,sl=0,cnt=0;const loop=t=>{const raw=(t-pt)/1000;pt=t;update(min(.05,max(.001,raw)));draw();
   if(raw<1&&++cnt>6){sl+=raw;if(cnt===24||sl>1){const a=sl/(cnt-6);if(a>.021&&q>.4){q=max(.4,q*(a>.035?.72:.86));size()}cnt=sl=0}}requestAnimationFrame(loop)};
-const hot=window.claude?.hot,start=d=>{if(d&&d.a!=null){K.a=K.ta=d.a;K.e=K.te=d.e;K.d=K.td=d.d;level=d.l;paintHim(d.h);$('fire').value=d.l}
+const hot=window.claude?.hot,start=d=>{if(d&&d.a!=null){K.a=K.ta=d.a;K.e=K.te=d.e;K.d=K.td=d.d;normalLevel=d.l;paintHim(d.h);$('fire').value=d.l}
   for(let i=0;i<40;i++)update(.03);$('msg').remove();if(window.__test)window.demo={update,draw,play,K,POSES,X};else requestAnimationFrame(t=>{pt=t;loop(t)})};
-hot?.snapshot?.(()=>({a:K.ta,e:K.te,d:K.td,l:level,h:hue}));
+hot?.snapshot?.(()=>({a:K.ta,e:K.te,d:K.td,l:normalLevel,h:hue}));
 hot?.ready?hot.ready(start):start(hot?.data);
 </script>
 </body></html>
